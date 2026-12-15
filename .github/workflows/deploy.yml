@@ -13,8 +13,13 @@ permissions:
 
 jobs:
   deploy:
-    # Do not deploy the template repository, only projects created from it
-    if: github.repository != 'fastapi/full-stack-fastapi-template'
+    # Do not deploy the template repository, only projects created from it.
+    # This run needs the FastAPI Cloud secrets and the deployment variables, so
+    # it stays skipped until the DEPLOY_ENABLED repository variable is set to
+    # "true" under Settings → Secrets and variables → Actions → Variables.
+    if: >-
+      github.repository != 'fastapi/full-stack-fastapi-template' &&
+      vars.DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
