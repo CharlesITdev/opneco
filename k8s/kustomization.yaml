@@ -1,0 +1,21 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: helldivers
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: opneco
+      app.kubernetes.io/managed-by: kustomize
+    includeSelectors: false
+    includeTemplates: true
+
+resources:
+  - configmap.yaml
+  - postgres.yaml
+  - backend.yaml
+  - ingress.yaml
+
+# k8s/secrets.yaml is intentionally NOT listed here: it holds real credentials
+# and is ignored by Git. Apply it on its own with
+#   kubectl apply -f k8s/secrets.yaml

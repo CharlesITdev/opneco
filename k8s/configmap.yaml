@@ -1,0 +1,21 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: opneco-config
+data:
+  # "development" turns config.py's secret checks into warnings instead of
+  # startup errors. Remove this key for a real deployment.
+  FASTAPI_ENV: "development"
+
+  PROJECT_NAME: "Absolut peak projekt"
+
+  # Left empty so Settings.emails_enabled stays false and the app skips mail.
+  # env_ignore_empty=True in config.py drops empty values back to their default.
+  SMTP_HOST: ""
+  SMTP_PORT: "587"
+  SMTP_TLS: "True"
+  EMAILS_FROM_EMAIL: ""
+
+  # Must match the Ingress host, otherwise CORS and the links in password-reset
+  # and welcome emails point at the wrong origin.
+  FRONTEND_HOST: "https://opneco.kube.sspu-opava.cz"

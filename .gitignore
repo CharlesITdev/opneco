@@ -6,6 +6,10 @@
 .env.local
 .env.*.local
 
+# Real cluster credentials, applied with `kubectl apply -f` rather than through
+# the kustomization. See k8s/secrets.example.yaml.
+/k8s/secrets.yaml
+
 # NOTE: frontend/.env is intentionally NOT ignored - it only holds non-secret
 # dev defaults (VITE_API_URL, MAILPIT_HOST) and both the docs and the CI
 # workflows expect it in the repo.
