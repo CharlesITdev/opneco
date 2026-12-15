@@ -5,14 +5,16 @@ metadata:
   labels:
     app.kubernetes.io/name: backend
   annotations:
-    # The image build has no reverse-proxy-aware redirects, so keep the host
-    # exactly as the browser sees it and terminate TLS at the ingress.
+    # The image build has no reverse-proxy-aware redirects, so let Traefik do the
+    # HTTP to HTTPS redirect and keep the host exactly as the browser sees it.
     traefik.ingress.kubernetes.io/router.tls: "true"
 spec:
   ingressClassName: traefik
   rules:
-    # Replace with the hostname assigned to you. Keep it in sync with
-    # FRONTEND_HOST in configmap.yaml, otherwise CORS and email links break.
+    # *.kube.sspu-opava.cz is a wildcard DNS record pointing at the reverse proxy
+    # that fronts this cluster, so a new hostname needs no DNS change. Other
+    # students' apps are reachable the same way, e.g.
+    # https://prijimaci-rizeni-2027.kube.sspu-opava.cz
     - host: opneco.kube.sspu-opava.cz
       http:
         paths:
@@ -23,10 +25,7 @@ spec:
                 name: backend
                 port:
                   name: http
-  tls:
-    - hosts:
-        - opneco.kube.sspu-opava.cz
-      # The k3s Traefik install issues a self-signed certificate for the host
-      # automatically. To use a real one, create a tls secret and reference it:
-      #   secretName: opneco-tls
-      secretName: opneco-tls
+  # No tls block: with router.tls enabled and no secretName, k3s Traefik serves
+  # its own self-signed certificate for the host. Replace it with a real
+  # certificate secret once you have one.
+  tls: []

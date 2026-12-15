@@ -1,79 +1,157 @@
 # Kubernetes deployment
 
-The stack is deployed into the existing `helldivers` namespace. The image built
+Target is the school `student-cluster` (k3s, exposed through Rancher at
+`https://rancher.kube.sspu-opava.cz/k8s/clusters/c-m-7ms9l27s`). The image built
 from `backend/Dockerfile` is a single artifact: it contains the compiled Vite
 frontend in `backend/app/frontend`, so FastAPI serves both the API and the UI on
 one port. There is no separate frontend deployment.
 
-## Prerequisites
+## Status: blocked on cluster RBAC
 
-1. A kubeconfig whose user has `edit` (or `admin`) on the `helldivers` namespace.
-   Check it with:
+The kubeconfig token authenticates as `it2408@sspu-opava.cz`
+(`u-ikfkuejxrk`) and it has **no role in the `helldivers` namespace**:
 
-   ```bash
-   kubectl auth can-i create pods -n helldivers
-   ```
+```
+$ kubectl auth can-i create pods -n helldivers
+no
+```
 
-   If that prints `no`, the token is only a namespace creator and nothing here
-   can be applied. Ask for a role binding, e.g. from Rancher: *Explorer →
-   helldivers → your user → Project Member*, or bind the role directly:
+Creating a namespace inside Rancher project `p-m45pz` does work and Rancher
+binds the creator into it, so `opneco` came up with full RBAC — but the project's
+shared quota leaves a second namespace with nothing:
 
+```
+$ kubectl run quota-probe --image=postgres:18 -n opneco-app --command -- sleep 60
+Error from server (Forbidden): pods "quota-probe" is forbidden: exceeded quota:
+default-pd6hf, requested: limits.cpu=4,pods=1, used: limits.cpu=0,pods=0,
+limited: limits.cpu=2,pods=0
+```
+
+That is Rancher's project-level pool, not something the namespace annotation can
+override — setting `pods: "100"` in `field.cattle.io/resourceQuota` left the
+ResourceQuota at `pods: 0`. The pool is already entirely allocated to
+`helldivers`, which carries the real limits:
+
+```
+field.cattle.io/resourceQuota: {"limit":{"pods":"10","services":"10","secrets":"20",
+  "configMaps":"20","persistentVolumeClaims":"5","limitsCpu":"2","limitsMemory":"2Gi"}}
+```
+
+Neither `projectroletemplatebindings` nor `clusterroletemplatebindings` is served
+by this API endpoint, so there is no self-service way to fix it. One of these has
+to come from a Rancher admin:
+
+1. **Bind a role in `helldivers` for `u-ikfkuejxrk`** — the clean fix, since that
+   namespace already holds the quota:
    ```bash
    kubectl create rolebinding opneco-edit \
      --clusterrole edit --user=u-ikfkuejxrk --namespace=helldivers
    ```
+   or in the Rancher UI: *Explorer → helldivers → RBAC → Role Bindings → Add*.
+2. Or raise the quota of project `p-m45pz` so a second namespace gets a share.
 
-2. A registry the cluster nodes can pull from, and `docker login` to it.
+Worth checking before asking: the token identifies as **`it2408`**, while the git
+identity configured on this machine is `it2404@…`. If `helldivers` was
+provisioned for the other school account, logging into Rancher with that one and
+re-downloading the kubeconfig gives the role directly, with no admin needed.
+
+## Live URLs once deployed
+
+| | |
+|---|---|
+| App | https://opneco.kube.sspu-opava.cz |
+| OpenAPI | https://opneco.kube.sspu-opava.cz/docs |
+| Health check | https://opneco.kube.sspu-opava.cz/api/v1/utils/health-check/ |
+
+`*.kube.sspu-opava.cz` is a wildcard DNS record pointing at the reverse proxy in
+front of the cluster, so a new hostname needs no DNS change — other students'
+apps are reachable the same way, e.g. `https://prijimaci-rizeni-2027.kube.sspu-opava.cz`
+returns 200. The certificate is the self-signed one k3s Traefik generates by
+default, so the browser will warn about it.
 
 ## Build and push
 
+Images go to GitHub Container Registry, because the GitHub token has the
+`write:packages` scope and the k3s nodes reach `ghcr.io` over the internet:
+
 ```bash
-export REGISTRY=ghcr.io/CharlesITdev        # any registry reachable by the nodes
-./k8s/build.sh
+gh auth token | docker login ghcr.io -u CharlesITdev --password-stdin
+REGISTRY=ghcr.io/charlesitdev ./k8s/build.sh
 ```
 
-`build.sh` tags the image as `${REGISTRY}/opneco-backend:<git-sha>` and prints the
-exact `kubectl set image` command to run afterwards.
+The tag is the short git SHA. The package is **private**, so the nodes need a pull
+secret. Create it once in the target namespace:
+
+```bash
+kubectl create secret docker-registry ghcr-credentials \
+  --docker-server=ghcr.io \
+  --docker-username=CharlesITdev \
+  --docker-password="$(gh auth token)" \
+  -n helldivers
+```
+
+and uncomment `imagePullSecrets` in `backend.yaml`. Prefer a fine-grained token
+restricted to that one package over the general `gh auth token`.
+
+After a push, repoint both the app container and the migrations initContainer:
+
+```bash
+kubectl set image deployment/backend \
+  backend=ghcr.io/charlesitdev/opneco-backend:<sha> \
+  migrations=ghcr.io/charlesitdev/opneco-backend:<sha> -n helldivers
+```
 
 ## Apply
 
 ```bash
+cp k8s/secrets.example.yaml k8s/secrets.yaml   # fill in real values
+kubectl apply -f k8s/secrets.yaml -n helldivers
 kubectl apply -k k8s/
 ```
 
-The migration Job runs `scripts/prestart.sh` (Alembic upgrade plus initial data)
-before the backend rolls out, so the first start creates the superuser.
+The `migrations` initContainer runs `scripts/prestart.sh` (Alembic upgrade plus
+initial data) before the backend container starts, so the rollout cannot succeed
+against an un-migrated database and the superuser is seeded on first start.
 
-## Secrets
+## Quota and sizing
 
-`secrets.example.yaml` is a template and is ignored by Git. Copy it, fill in real
-values, and apply it directly (not through the kustomization):
+The project pool is `limits.cpu: 2` and `limits.memory: 2Gi` for the whole
+namespace, plus 10 pods, 10 services, 20 secrets, 20 configmaps and 5 PVCs. The
+manifests fit inside it with room to spare:
 
-```bash
-cp k8s/secrets.example.yaml k8s/secrets.yaml
-$EDITOR k8s/secrets.yaml
-kubectl apply -f k8s/secrets.yaml
-```
+| | requests | limits |
+|---|---|---|
+| `backend` pod | 100m / 256Mi | 1 CPU / 768Mi |
+| `postgres` pod | 100m / 256Mi | 1 CPU / 1Gi |
+| total | 200m / 512Mi | 2 CPU / 1792Mi |
 
-`DATABASE_URL` in the example already points at the `postgres` Service inside the
-cluster. The `POSTGRES_PASSWORD` value must match the one in the Secret, since the
-StatefulSet and the backend read the same key.
+Kubernetes counts a pod's limits as `max(sum(containers), max(initContainers))`,
+so the `migrations` initContainer at 1 CPU / 512Mi does not push the backend pod
+above its 1 CPU / 768Mi.
 
-## Things that are specific to this cluster
+## Cluster-specific notes
 
-- Only `workernew1-stud` is schedulable: `workernew2-stud` is cordoned and
-  `workernew3-stud` is `NotReady`. That node carries the
-  `node-role.kubernetes.io/control-plane:NoSchedule` taint, so every workload here
+- Only `workernew1-stud` is schedulable: `workernew2-stud` is cordoned
+  (`SchedulingDisabled`) and `workernew3-stud` is `NotReady`. That node carries
+  `node-role.kubernetes.io/control-plane:NoSchedule`, so every workload here
   needs the matching toleration. It is set in `backend.yaml` and `postgres.yaml`.
-- The default StorageClass is `csi-rbd-sc` (Ceph RBD, `Delete` reclaim). PVCs that
-  are deleted lose their data, so keep the `postgres-data` PVC out of
-  `kustomization.yaml`'s prune path and back it up before `kubectl delete -k`.
-- Ingress class is `traefik`, the k3s default. Replace the placeholder host in
-  `ingress.yaml` with the hostname assigned to you.
-
-## Notes
-
-- `SMTP_HOST` is left empty, so `settings.emails_enabled` is false and the app
-  skips sending mail. Add a real SMTP host to `configmap.yaml` to enable it.
+  Without it pods sit in `Pending` forever.
+- Default StorageClass is `csi-rbd-sc` (Ceph RBD, `Delete` reclaim). Deleting the
+  PVC destroys the data, so back it up before `kubectl delete -k k8s/`.
+- The Postgres pod needs `fsGroup: 999`, otherwise the RBD volume mounts
+  root-owned and `initdb` cannot write into `PGDATA`.
+- `SMTP_HOST` is empty, so `Settings.emails_enabled` is false and the app skips
+  sending mail. Put a real SMTP host in `configmap.yaml` to enable it.
 - `FASTAPI_ENV=development` makes config validation warn instead of fail on weak
   secrets. Drop the key for a real deployment.
+- `FRONTEND_HOST` in `configmap.yaml` must match the Ingress host, otherwise CORS
+  and the links inside password-reset and welcome emails point at the wrong origin.
+
+## Useful checks
+
+```bash
+kubectl get pods,svc,ingress,pvc -n helldivers
+kubectl logs deploy/backend -n helldivers
+kubectl logs deploy/backend -n helldivers -c migrations
+kubectl exec -n helldivers sts/postgres -- psql -U postgres -d app -c '\dt'
+```

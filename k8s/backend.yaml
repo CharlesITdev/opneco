@@ -31,7 +31,7 @@ spec:
         # Runs Alembic and seeds the superuser before the API starts, so the
         # rollout cannot succeed against an un-migrated database.
         - name: migrations
-          image: ghcr.io/CharlesITdev/opneco-backend:latest
+          image: ghcr.io/charlesitdev/opneco-backend:8fce3af
           imagePullPolicy: IfNotPresent
           command:
             - bash
@@ -50,7 +50,7 @@ spec:
               memory: 512Mi
       containers:
         - name: backend
-          image: ghcr.io/CharlesITdev/opneco-backend:latest
+          image: ghcr.io/charlesitdev/opneco-backend:8fce3af
           imagePullPolicy: IfNotPresent
           command:
             - fastapi
@@ -86,11 +86,11 @@ spec:
             failureThreshold: 3
           resources:
             requests:
-              cpu: 200m
-              memory: 512Mi
+              cpu: 100m
+              memory: 256Mi
             limits:
-              cpu: "2"
-              memory: 1536Mi
+              cpu: "1"
+              memory: 768Mi
 ---
 apiVersion: v1
 kind: Service
