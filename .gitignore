@@ -1,0 +1,56 @@
+# --- Secrets and local env overrides -------------------------------------
+# The root .env holds real local secrets (SECRET_KEY, FIRST_SUPERUSER_PASSWORD,
+# POSTGRES_PASSWORD, DATABASE_URL with credentials). Keep it out of Git and
+# create it from .env.example instead.
+/.env
+.env.local
+.env.*.local
+
+# NOTE: frontend/.env is intentionally NOT ignored - it only holds non-secret
+# dev defaults (VITE_API_URL, MAILPIT_HOST) and both the docs and the CI
+# workflows expect it in the repo.
+
+# --- Python / uv ----------------------------------------------------------
+__pycache__/
+*.py[oc]
+*.egg-info/
+build/
+dist/
+wheels/
+.venv/
+backend/.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ty/
+
+# --- Coverage and test reports -------------------------------------------
+# No leading slash on purpose: the reports are generated under backend/ and
+# frontend/, not at the repository root.
+.coverage
+.coverage.*
+htmlcov/
+backend/coverage/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# --- Frontend build output -----------------------------------------------
+node_modules/
+# Vite builds into ../backend/app/frontend so FastAPI serves it directly.
+backend/app/frontend/
+
+# --- Editors, OS and junk -------------------------------------------------
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+*.log
+
+# --- Local agent/skill caches --------------------------------------------
+.agents/skills/*/*/.cache/
